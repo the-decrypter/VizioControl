@@ -40,7 +40,7 @@ class ControlPanel:
         self.profiles = profiles
         self.account = Account()
         self.account_busy = False
-        self.account_note = tk.StringVar(value="Email sign-in and encrypted TV backups")
+        self.account_note = tk.StringVar(value="Sign in to manage encrypted TV backups.")
         self.tv_jobs = ThreadPoolExecutor(max_workers=1, thread_name_prefix="smartcast")
         self.update_jobs = ThreadPoolExecutor(max_workers=1, thread_name_prefix="updates")
         self.events = queue.SimpleQueue()
@@ -562,6 +562,11 @@ class ControlPanel:
         self.body.columnconfigure(0, weight=1)
         panel = self.card(self.body, "Account", 0, 0)
         self.label(panel, variable=self.account_note, fg=MUTED).pack(anchor="w", pady=(0, 8))
+        if self.account.file.is_file() and not self.account_busy:
+            self.account_note.set("Checking your saved sign-in…")
+            self.account_job(self.account_summary, self.account_note.set,
+                             failure=lambda error: self.account_note.set(str(error) if isinstance(error, AccountError)
+                                                                          else "Could not check your saved sign-in."))
         row = tk.Frame(panel, bg=PAPER)
         row.pack(fill="x")
         self.button(row, "Sign in with email", self.email_login, primary=True).pack(side="left")
@@ -607,7 +612,12 @@ class ControlPanel:
         self.root.clipboard_append(PROJECT_URL)
         self.status.set("Project link copied.")
 
-    def account_job(self, operation, success):
+    def account_summary(self):
+        user = self.account.call("GET", "")
+        backup = self.account.call("GET", "/prefs").get("tvBackup")
+        return f"Signed in as {user['email']} · " + ("TV backup saved" if backup else "No TV backup yet")
+
+    def account_job(self, operation, success, *, failure=None):
         if self.account_busy:
             self.status.set("An account request is already running.")
             return
@@ -622,6 +632,8 @@ class ControlPanel:
         def failed(error):
             self.account_busy = False
             self.status.set(str(error) if isinstance(error, AccountError) else "Could not complete the account request.")
+            if failure:
+                failure(error)
 
         self.submit(self.update_jobs, operation, done, error=failed)
 
