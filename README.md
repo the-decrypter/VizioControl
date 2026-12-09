@@ -1,0 +1,45 @@
+# VizioControl
+
+VizioControl is a Windows remote for compatible VIZIO SmartCast TVs. It was created by [The Decrypter (@the-decrypter)](https://github.com/the-decrypter).
+
+## Get started
+
+1. Download **VizioControl.exe** from [GitHub Releases](https://github.com/the-decrypter/VizioControl---exe-jailbreaker-for-all-vizio-tv/releases/latest).
+2. Save it to a folder you can write to, then open it. The Windows EXE includes Python.
+3. Turn on your TV and connect the TV and PC to the same local network.
+4. Open **TVs**, use **Find TVs** or enter the TV's IPv4 address, then select **Request PIN**. Enter the code displayed on the TV.
+
+Use **Remote** for navigation, power, volume, playback and channels. **Inputs and apps** lists the inputs the TV reports and can load the SmartCast app catalog for the detected hardware. **TVs** stores multiple pairings and can show model and firmware details.
+
+If discovery finds nothing, enter the address from the TV's network menu. The manual field also accepts an explicit port, for example `192.168.1.50:7345`. If the TV only responds while powered on, check whether the TV offers **Quick Start** under its power settings.
+
+## Changes in 2.0
+
+- Rebuilt the app around a traditional Windows control panel with four views, status polling, keyboard navigation, and clearer pairing feedback.
+- Added saved TV switching, firmware details and app catalog filtering using the TV's hardware and firmware.
+- Added startup update checks and one-click installation. The EXE downloads the newer stable asset from this repository, checks its SHA-256 against GitHub's release metadata, checks that the new build can initialize the interface, and then replaces the current EXE.
+- Imports compatible 1.x TV pairings on first run. The new configuration uses Windows DPAPI to encrypt tokens for the current Windows user. New settings live in `%LOCALAPPDATA%\VizioControl`.
+- Removed the old App Maker, experimental DNS and raw HTTP tools, and screen mirroring from the Windows remote.
+
+The previous builds are available in [Releases](https://github.com/the-decrypter/VizioControl---exe-jailbreaker-for-all-vizio-tv/releases). Upgrade from 1.x by downloading 2.0 manually. In-app installation applies to subsequent releases. The downloadable EXE is unsigned.
+
+## Build from source
+
+Use Windows x64 with Python 3.13. From PowerShell in the repository:
+
+```powershell
+py -3.13 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements-build.txt
+.venv\Scripts\python.exe -m viziocontrol
+.venv\Scripts\python.exe build_exe.py
+```
+
+The build places the executable in `dist\VizioControl.exe`. Use `VizioControl.exe --verify-install` to check that the executable can initialize its interface.
+
+## SmartCast compatibility
+
+- The current Home Assistant integration uses local SmartCast polling and a TV-displayed PIN. Network wake depends on the TV's power mode. [Home Assistant SmartCast documentation](https://www.home-assistant.io/integrations/vizio/)
+- VizioControl uses the current vizaio library, which supersedes pyvizio and handles differences between firmware versions, input naming and app availability. Catalog availability can vary by region and firmware. [vizaio](https://github.com/raman325/vizaio) · [pyvizio](https://github.com/raman325/pyvizio)
+- The updater uses the SHA-256 digest exposed in GitHub release asset metadata. [GitHub release assets API](https://docs.github.com/en/rest/releases/assets)
+
+VizioControl is an independent project. VIZIO and SmartCast are trademarks of their respective owners.

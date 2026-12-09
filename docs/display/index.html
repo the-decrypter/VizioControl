@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VizioControl · Ambient display</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#191c1d url(slate.jpg) center/cover fixed;color:#fff;font-family:"Segoe UI",Arial,sans-serif;min-height:100vh}
+main{position:absolute;bottom:12%;left:7%;padding:2vw 3vw;border:1px solid rgba(255,255,255,.19);border-radius:1.4vw;background:rgba(22,24,26,.68);backdrop-filter:blur(18px);box-shadow:0 1vw 4vw #1114;animation:appear .45s ease-out}
+time{display:block;font-size:10vw;font-weight:300;letter-spacing:-.055em;font-variant-numeric:tabular-nums;line-height:1.08}
+p{font-size:2vw;margin:0 0 .5vw;color:#dde1e2}#date{margin:1vw 0 0}
+@keyframes appear{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){main{animation:none}}
+</style>
+<main><p id="mode"></p><time id="clock"></time><p id="date"></p></main>
+<script>
+var duration = Number(location.hash.slice(1));
+var end = duration > 0 && duration <= 180 ? Date.now() + duration * 60000 : 0;
+function render(){
+  var now = new Date(), left = Math.max(0,Math.ceil((end - now.getTime()) / 1000));
+  document.getElementById('mode').textContent = end ? (left ? 'Focus timer' : 'Session complete') : '';
+  document.getElementById('clock').textContent = end ? Math.floor(left/60)+':'+('0'+left%60).slice(-2) : now.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});
+  document.getElementById('date').textContent = now.toLocaleDateString([], {weekday:'long',month:'long',day:'numeric'});
+}
+render();setInterval(render,1000);
+</script></html>
