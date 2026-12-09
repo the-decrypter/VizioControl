@@ -8,7 +8,7 @@
 <h1>Your TV remote,<br>on Windows.</h1><p>Pair your SmartCast TV once. Switch inputs, adjust sound, open apps or put a quiet clock on the screen.</p>
 <nav><a class="download" href="https://github.com/the-decrypter/VizioControl/releases/latest">Download for Windows x64</a><a href="./display/">Preview the ambient clock</a></nav>
 <img src="remote.png" alt="VizioControl remote with navigation, volume, input and playback controls.">
-<footer><span>Created by The Decrypter</span><a href="https://www.directrelief.org/donate">Donate to Direct Relief</a></footer><p id="downloads" aria-live="polite"></p></main>
+<footer><span>Created by The Decrypter</span><a href="https://www.directrelief.org/donate">Donate to Direct Relief</a></footer><p id="supporters" aria-live="polite"></p><p id="downloads" aria-live="polite"></p></main>
 <script>
 fetch('https://api.github.com/repos/the-decrypter/VizioControl/releases/latest').then(function(response){
   if(!response.ok) throw Error();
@@ -16,5 +16,14 @@ fetch('https://api.github.com/repos/the-decrypter/VizioControl/releases/latest')
 }).then(function(release){
   var exe=release.assets.find(function(asset){return asset.name==='VizioControl.exe'});
   if(exe) document.getElementById('downloads').textContent=exe.download_count.toLocaleString()+' Windows downloads of '+release.tag_name;
+}).catch(function(){});
+fetch('https://raw.githubusercontent.com/the-decrypter/VizioControl/main/docs/supporters.json').then(function(response){
+  if (!response.ok) throw Error();
+  return response.json();
+}).then(function(stats){
+  if (Number.isSafeInteger(stats.total) && stats.total >= 0) {
+    document.getElementById('supporters').textContent = stats.total.toLocaleString()
+      + (stats.total === 1 ? ' Community Pro supporter account' : ' Community Pro supporter accounts');
+  }
 }).catch(function(){});
 </script></html>
