@@ -7,7 +7,7 @@
   <link rel="icon" href="vx.png">
   <style>
     *{box-sizing:border-box}body{margin:0;color:#e9f5ff;background:#000;font:20px "Segoe UI",Arial,sans-serif}
-    [hidden]{display:none!important}
+    body:focus{outline:none}[hidden]{display:none!important}
     main{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:72%;max-width:880px;text-align:center}
     h1{margin:.35em 0;font-size:clamp(30px,5vw,80px);letter-spacing:-.045em}
     p{margin:.5em 0;color:#99b1c7;font-size:clamp(16px,2vw,28px)}
@@ -22,7 +22,7 @@
     @media(prefers-reduced-motion:reduce){#bar{transition:none}}
   </style>
 </head>
-<body>
+<body tabindex="-1">
   <pre id="terminal" aria-hidden="true" hidden></pre>
   <main id="panel" hidden>
     <div id="brand"><img src="vx.png" alt=""> <span id="modeLabel"></span></div>

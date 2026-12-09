@@ -9,6 +9,7 @@ const timers = [];
 let audio;
 let oscillator;
 let stopped = false;
+let blackPlayback = false;
 
 function later(callback, milliseconds) {
   timers.push(setTimeout(() => { if (!stopped) callback(); }, milliseconds));
@@ -17,6 +18,7 @@ function later(callback, milliseconds) {
 function stop() {
   if (stopped) return;
   stopped = true;
+  blackPlayback = false;
   timers.forEach(clearTimeout);
   if (oscillator) oscillator.stop();
   if (audio) audio.close().catch(() => {});
@@ -29,8 +31,12 @@ function stop() {
 }
 
 exit.addEventListener("click", stop);
+document.addEventListener("click", event => {
+  if (blackPlayback && event.target !== play) stop();
+});
 window.addEventListener("keydown", event => {
-  if (["Escape", "Backspace", "BrowserBack", "GoBack"].includes(event.key)) {
+  if (["Escape", "Backspace", "BrowserBack", "GoBack"].includes(event.key) ||
+      (blackPlayback && ["Enter", " ", "Select"].includes(event.key))) {
     event.preventDefault();
     stop();
   }
@@ -80,10 +86,13 @@ function noisyMachine() {
   };
   const hz = Math.round(clamp(query.get("hz"), 80, 2000, 440));
   const volume = Math.round(clamp(query.get("volume"), 0, 25, 8));
+  const continuous = query.get("duration") === "continuous";
   panel.hidden = play.hidden = false;
   get("modeLabel").textContent = "VizioControl audio";
   get("title").textContent = "Noisy Machine";
-  get("detail").textContent = hz + " Hz · " + volume + "% · 20-second tone";
+  get("detail").textContent = hz + " Hz · " + volume + "%"
+    + (continuous ? " · Continuous" : " · 20 seconds")
+    + " · Press OK or Back to stop after the screen goes black";
   play.focus();
   play.addEventListener("click", async () => {
     if (stopped || audio) return;
@@ -99,19 +108,22 @@ function noisyMachine() {
       oscillator.connect(gain);
       gain.connect(audio.destination);
       gain.gain.linearRampToValueAtTime(volume / 250, audio.currentTime + 0.12);
-      gain.gain.setValueAtTime(volume / 250, audio.currentTime + 19.8);
-      gain.gain.linearRampToValueAtTime(0, audio.currentTime + 20);
+      if (!continuous) {
+        gain.gain.setValueAtTime(volume / 250, audio.currentTime + 19.8);
+        gain.gain.linearRampToValueAtTime(0, audio.currentTime + 20);
+      }
       oscillator.start();
-      play.hidden = true;
-      exit.focus();
-      later(stop, 20000);
+      blackPlayback = true;
+      play.hidden = panel.hidden = exit.hidden = true;
+      document.body.focus();
+      if (!continuous) later(stop, 20000);
     } catch {
       if (audio) audio.close().catch(() => {});
       audio = null;
       get("detail").textContent = "This TV browser could not start audio.";
     }
   });
-  later(stop, 45000);
+  later(() => { if (!blackPlayback) stop(); }, 45000);
 }
 
 if (query.get("mode") === "scare") scare();

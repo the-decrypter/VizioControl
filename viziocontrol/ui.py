@@ -54,6 +54,7 @@ class ControlPanel:
         self.effect_status = tk.StringVar(value="Ready")
         self.tone_frequency = tk.IntVar(value=440)
         self.tone_volume = tk.IntVar(value=8)
+        self.tone_continuous = tk.BooleanVar(value=False)
         self.tv_jobs = ThreadPoolExecutor(max_workers=1, thread_name_prefix="smartcast")
         self.update_jobs = ThreadPoolExecutor(max_workers=1, thread_name_prefix="updates")
         self.events = queue.SimpleQueue()
@@ -344,7 +345,7 @@ class ControlPanel:
                    fg=MUTED, wrap=275).pack(fill="x")
         self.effect_actions(scare, "scare")
         tone = self.card(self.body, "Noisy Machine", 0, 1, padx=(7, 0))
-        self.label(tone, "Set the tone here. Press Play tone on the TV to start a 20-second session.",
+        self.label(tone, "Press Play tone on the TV. The screen goes black during playback. Press OK or Back to stop.",
                    fg=MUTED, wrap=275).pack(fill="x")
         for label, variable, minimum, maximum in (
             ("Frequency · Hz", self.tone_frequency, 80, 2000),
@@ -355,6 +356,7 @@ class ControlPanel:
                               activebackground=ACCENT, troughcolor=TRACK, highlightthickness=0,
                               relief="flat", borderwidth=1)
             slider.pack(fill="x", pady=(6, 0))
+        ttk.Checkbutton(tone, text="Play continuously", variable=self.tone_continuous).pack(anchor="w", pady=(6, 0))
         self.effect_actions(tone, "tone")
         session = self.card(self.body, "TV session", 1, 0, span=2, pady=(14, 0))
         self.label(session, variable=self.effect_status, fg=MUTED, wrap=525).pack(fill="x", pady=(0, 7))
@@ -371,6 +373,8 @@ class ControlPanel:
         url = f"{DISPLAY_URL}modes.html?mode={mode}"
         if mode == "tone":
             url += f"&hz={self.tone_frequency.get()}&volume={self.tone_volume.get()}"
+            if self.tone_continuous.get():
+                url += "&duration=continuous"
         return url
 
     def launch_effect(self, mode):
