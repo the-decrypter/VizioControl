@@ -7,6 +7,7 @@ import math
 import queue
 import struct
 import sys
+import tempfile
 import tkinter as tk
 import webbrowser
 import zlib
@@ -722,10 +723,10 @@ class CircularDPad(tk.Canvas):
 
 
 class ControlPanel:
-    def __init__(self, root, profiles):
+    def __init__(self, root, profiles, *, start_background=True):
         _IMAGE_CACHE.clear()
         self.root = root
-        self._after_ids = []
+        self._after_ids = set()
         self.profiles = profiles
         self.account = Account()
         self.account_busy = False
@@ -792,12 +793,12 @@ class ControlPanel:
         self.render_device()
         self.root.bind_all("<KeyPress>", self.shortcut, add="+")
         self._schedule(50, self.dispatch)
-        if self.profile:
-            self.root.after(250, self.refresh_state)
-        if self.profiles.auto_updates:
-            self.root.after(1600, self.check_for_updates)
-        if self.account.file.is_file() and self.account.sync_file.is_file():
-            self.root.after(300, self.resume_cloud_pairings)
+        if self.profile and start_background:
+            self._schedule(250, self.refresh_state)
+        if self.profiles.auto_updates and start_background:
+            self._schedule(1600, self.check_for_updates)
+        if start_background and self.account.file.is_file() and self.account.sync_file.is_file():
+            self._schedule(300, self.resume_cloud_pairings)
         self._schedule(20000, self.poll)
 
     def startup(self):
@@ -838,7 +839,7 @@ class ControlPanel:
 
         overlay.bind("<Configure>", draw)
         overlay.bind("<Button-1>", lambda _: overlay.destroy())
-        self.root.after(680, lambda: overlay.destroy() if overlay.winfo_exists() else None)
+        self._schedule(680, lambda: overlay.destroy() if overlay.winfo_exists() else None)
 
     def configure_styles(self):
         global DISPLAY_FONT, BODY_FONT
@@ -1097,7 +1098,7 @@ class ControlPanel:
             motion = ctypes.c_int()
             if ctypes.windll.user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(motion), 0) and motion.value:
                 for delay, offset in ((0, 7), (16, 4), (32, 2), (48, 1), (64, 0)):
-                    self.root.after(delay, lambda x=offset: self.body.grid_configure(padx=(x, 0)))
+                    self._schedule(delay, lambda x=offset: self.body.grid_configure(padx=(x, 0)))
 
     def render_device(self):
         self.device_text.set(self.profile.name if self.profile else "No TV selected")
@@ -2252,10 +2253,11 @@ class ControlPanel:
 
     def _schedule(self, delay_ms, callback):
         if self.root.winfo_exists():
-            aid = self.root.after(delay_ms, callback)
-            self._after_ids.append(aid)
-            if len(self._after_ids) > 32:
-                self._after_ids = self._after_ids[-16:]
+            def invoke():
+                self._after_ids.discard(aid)
+                callback()
+            aid = self.root.after(delay_ms, invoke)
+            self._after_ids.add(aid)
             return aid
         return None
 
@@ -2273,10 +2275,18 @@ class ControlPanel:
 
 
 def verify_install():
-    root = tk.Tk()
-    root.withdraw()
-    root.update_idletasks()
-    root.destroy()
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder)
+        root = tk.Tk()
+        root.withdraw()
+        panel = ControlPanel(root, Profiles(path, path / "legacy.json"), start_background=False)
+        try:
+            panel.startup()
+            panel.show("TV Effects")
+            root.update_idletasks()
+        finally:
+            panel.close()
+            root.destroy()
 
 
 def main():
