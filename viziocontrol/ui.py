@@ -492,6 +492,8 @@ class NavButton(tk.Canvas):
         self.bind("<Enter>", lambda _: self._set_hover(True))
         self.bind("<Leave>", lambda _: self._set_hover(False))
         self.bind("<Button-1>", lambda _: self._callback())
+        self.bind("<FocusIn>", lambda _: self._render())
+        self.bind("<FocusOut>", lambda _: self._render())
         self.bind("<Return>", lambda _: self._callback())
         self.bind("<space>", lambda _: self._callback())
         self._render(196, 40)
@@ -524,6 +526,8 @@ class NavButton(tk.Canvas):
 
         self.create_text(22, h / 2, text=self._icon, fill=fg_icon, font=(BODY_FONT, 11))
         self.create_text(42, h / 2, anchor="w", text=self._text, fill=fg_text, font=(BODY_FONT, 10, weight))
+        if self.focus_get() is self:
+            self.create_rectangle(2, 2, w - 3, h - 3, outline=ACCENT)
 
 
 class GraphiteSwitch(tk.Frame):
@@ -585,11 +589,16 @@ class GraphiteSlider(tk.Frame):
         self._readout = tk.Label(top, text="", font=(BODY_FONT, 10, "bold"), fg=MIST, bg=bg)
         self._readout.pack(side="right")
 
-        self._canvas = tk.Canvas(self, height=24, bg=bg, bd=0, highlightthickness=0, cursor="hand2")
+        self._canvas = tk.Canvas(self, height=24, bg=bg, bd=0, highlightthickness=1,
+                                 highlightbackground=bg, highlightcolor=ACCENT, cursor="hand2", takefocus=True)
         self._canvas.pack(fill="x")
         self._canvas.bind("<Configure>", lambda _: self._draw())
         self._canvas.bind("<Button-1>", self._seek)
         self._canvas.bind("<B1-Motion>", self._seek)
+        for key, delta in (("Left", -1), ("Down", -1), ("Right", 1), ("Up", 1)):
+            self._canvas.bind(f"<{key}>", lambda _, amount=delta: self._adjust(amount))
+        self._canvas.bind("<Home>", lambda _: self._set_limit(self._min))
+        self._canvas.bind("<End>", lambda _: self._set_limit(self._max))
         self._trace_id = self._var.trace_add("write", lambda *_: self._draw())
         self.bind("<Destroy>", self._cleanup, add="+")
         self._draw()
@@ -601,11 +610,20 @@ class GraphiteSlider(tk.Frame):
             self._trace_id = None
 
     def _seek(self, event):
+        self._canvas.focus_set()
         w = max(30, self._canvas.winfo_width())
         pad = 10
         ratio = max(0.0, min(1.0, (event.x - pad) / max(1.0, w - 2 * pad)))
         value = round(self._min + ratio * (self._max - self._min))
         self._var.set(value)
+
+    def _adjust(self, direction):
+        step = max(1, (self._max - self._min) // 100)
+        return self._set_limit(self._var.get() + direction * step)
+
+    def _set_limit(self, value):
+        self._var.set(max(self._min, min(self._max, value)))
+        return "break"
 
     def _draw(self):
         if not self._canvas.winfo_exists():
