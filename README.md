@@ -15,6 +15,12 @@ If discovery finds nothing, enter the address from the TV's network menu. The ma
 
 ## Graphite edition · 2.1
 
+### Accounts and Community Pro in 2.2
+
+Open **Account** to log in or create an account with an email and password. Existing signed-in accounts can set a first password there. In **Manage account**, sharing the project or reporting a direct donation unlocks Community Pro and its custom focus timers. Donations are made on Direct Relief's own site. The public total counts active supporter accounts once each, based on their self-reported participation.
+
+Enable automatic backup with your recovery key to save newly approved TV pairings. This PC can restore approved pairings from your Appwrite account using its Windows-protected copy of the recovery key. Keep the original key for another PC. New TVs and revoked pairings still require the PIN shown by the TV.
+
 The graphite interface uses Windows keyboard navigation and respects the Windows animation preference. Launch a coastal clock, a five-minute break or a 25-minute focus session from **Inputs and apps**. [Preview the TV display](https://the-decrypter.github.io/VizioControl/display/)
 
 Automatic updates are enabled by default. At startup the Windows build checks for a newer stable release, verifies the EXE against GitHub's digest, tests that it starts, replaces the old file and relaunches. You can turn this off in Settings.

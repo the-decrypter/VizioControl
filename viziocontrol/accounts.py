@@ -1,4 +1,4 @@
-"""Email-code sessions and opt-in encrypted TV backups on Appwrite Cloud."""
+"""Appwrite account sessions and encrypted TV backups."""
 import json
 import os
 import re
@@ -12,6 +12,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from viziocontrol.profiles import DATA_DIR, Profile, protect, tv_address
 
 CONFIG_URL = "https://the-decrypter.github.io/VizioControl/account.json"
+SUPPORTERS_URL = "https://raw.githubusercontent.com/the-decrypter/VizioControl/main/docs/supporters.json"
 
 
 class AccountError(Exception):
@@ -21,6 +22,7 @@ class AccountError(Exception):
 class Account:
     def __init__(self, directory=DATA_DIR):
         self.file = directory / "account-session.bin"
+        self.sync_file = directory / "account-sync.bin"
         self.http = requests.Session()
         self.endpoint = ""
         self.project = ""
@@ -63,6 +65,26 @@ class Account:
 
     def verify(self, token, code):
         self.call("POST", "/sessions/token", {"tokenId": token, "secret": code.strip()})
+        return self.save_session()
+
+    def password_login(self, email, password, create=False):
+        if not email.strip() or not 8 <= len(password) <= 256:
+            raise AccountError("Enter your email and a password of 8 to 256 characters.")
+        credentials = {"email": email.strip(), "password": password}
+        if create:
+            self.call("POST", "", {**credentials, "userId": uuid.uuid4().hex})
+        self.call("POST", "/sessions/email", credentials)
+        return self.save_session()
+
+    def update_password(self, password, previous=""):
+        if not 8 <= len(password) <= 256:
+            raise AccountError("Use a password of 8 to 256 characters.")
+        body = {"password": password}
+        if previous:
+            body["oldPassword"] = previous
+        self.call("PATCH", "/password", body)
+
+    def save_session(self):
         user = self.call("GET", "")
         self.file.parent.mkdir(parents=True, exist_ok=True)
         data = json.dumps({"project": self.project, "endpoint": self.endpoint,
@@ -83,6 +105,20 @@ class Account:
         finally:
             self.http.cookies.clear()
             self.file.unlink(missing_ok=True)
+
+    def sync_settings(self, user):
+        if self.sync_file.is_file():
+            try:
+                data = json.loads(protect(self.sync_file.read_bytes(), decrypt=True))
+                if data["user"] == user and data["project"] == self.project:
+                    return data["key"].encode()
+            except (ValueError, TypeError, KeyError, OSError):
+                pass
+        return None
+
+    def save_sync_settings(self, user, key):
+        data = json.dumps({"user": user, "project": self.project, "key": key.decode()})
+        self.sync_file.write_bytes(protect(data.encode()))
 
     def backup(self, devices, device_id, key):
         preferences = self.call("GET", "/prefs")
@@ -119,3 +155,12 @@ class Account:
 
     def has_supporter(self):
         return self.call("GET", "/prefs").get("supporter") in {"sharing", "donation"}
+
+    @staticmethod
+    def supporter_count():
+        response = requests.get(SUPPORTERS_URL, timeout=5)
+        response.raise_for_status()
+        value = response.json()["total"]
+        if type(value) is not int or value < 0:
+            raise AccountError("The supporter count is currently unavailable.")
+        return value

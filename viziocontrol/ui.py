@@ -41,6 +41,10 @@ class ControlPanel:
         self.account = Account()
         self.account_busy = False
         self.account_note = tk.StringVar(value="Sign in to manage encrypted TV backups.")
+        self.account_mode = "login"
+        self.account_identity = None
+        self.supporter_note = tk.StringVar(value="")
+        self.sync_key = None
         self.tv_jobs = ThreadPoolExecutor(max_workers=1, thread_name_prefix="smartcast")
         self.update_jobs = ThreadPoolExecutor(max_workers=1, thread_name_prefix="updates")
         self.events = queue.SimpleQueue()
@@ -78,6 +82,8 @@ class ControlPanel:
             self.root.after(250, self.refresh_state)
         if self.profiles.auto_updates:
             self.root.after(1600, self.check_for_updates)
+        if self.account.file.is_file() and self.account.sync_file.is_file():
+            self.root.after(300, self.resume_cloud_pairings)
         self.root.after(20000, self.poll)
 
     def configure_styles(self):
@@ -529,6 +535,8 @@ class ControlPanel:
                 profile = Profile(name, address, token)
                 self.profiles.set_device(profile)
                 self.activate(profile)
+                if self.sync_key and not self.account_busy:
+                    self.sync_pairings()
 
             def rejected(exc):
                 self.submit(self.tv_jobs, lambda: asyncio.run(smartcast.cancel_pair(address, device_id)),
@@ -560,18 +568,18 @@ class ControlPanel:
 
     def account_page(self):
         self.body.columnconfigure(0, weight=1)
-        panel = self.card(self.body, "Account", 0, 0)
+        panel = self.card(self.body, "Manage account" if self.account_identity else "Account", 0, 0)
         self.label(panel, variable=self.account_note, fg=MUTED).pack(anchor="w", pady=(0, 8))
-        if self.account.file.is_file() and not self.account_busy:
+        if not self.account_identity and self.account.file.is_file() and self.account_mode == "login" and not self.account_busy:
             self.account_note.set("Checking your saved sign-in…")
-            self.account_job(self.account_summary, self.account_note.set,
-                             failure=lambda error: self.account_note.set(str(error) if isinstance(error, AccountError)
-                                                                          else "Could not check your saved sign-in."))
+            self.account_job(self.account_summary, self.account_ready, failure=self.account_problem)
+        if not self.account_identity or self.account_mode == "password":
+            self.account_form(panel)
+            return
         row = tk.Frame(panel, bg=PAPER)
         row.pack(fill="x")
-        self.button(row, "Sign in with email", self.email_login, primary=True).pack(side="left")
-        self.button(row, "Sign out", lambda: self.account_job(self.account.sign_out,
-                    lambda _: self.account_note.set("Signed out on this PC."))).pack(side="left", padx=6)
+        self.button(row, "Set or change password", lambda: self.show_account_mode("password")).pack(side="left")
+        self.button(row, "Sign out", lambda: self.account_job(self.account.sign_out, self.account_logout)).pack(side="left", padx=6)
         backup = self.card(self.body, "Pairing backup", 1, 0, pady=(12, 0))
         self.label(backup, "Back up paired TVs to your account. Keep the recovery key to restore on another PC.",
                    fg=MUTED, wrap=590).pack(anchor="w")
@@ -581,31 +589,83 @@ class ControlPanel:
                                 ("Back up TVs", lambda: self.cloud_backup(False)),
                                 ("Restore TVs", lambda: self.cloud_backup(True))):
             self.button(row, label, callback).pack(side="left", padx=(0, 6))
-        community = self.card(self.body, "Community", 2, 0, pady=(12, 0))
-        self.label(community, "Donations go directly to Direct Relief.", fg=MUTED).pack(anchor="w")
+        self.button(row, "Disable auto backup" if self.sync_key else "Enable auto backup", self.enable_sync).pack(side="left")
+        community = self.card(self.body, "Community Pro", 2, 0, pady=(12, 0))
+        self.label(community, variable=self.supporter_note, fg=MUTED).pack(anchor="w")
+        self.label(community, "Unlock custom timers by sharing the project. Optional donations go directly to Direct Relief.",
+                   fg=MUTED, wrap=620).pack(anchor="w")
         row = tk.Frame(community, bg=PAPER)
         row.pack(fill="x", pady=(8, 0))
         self.button(row, "Donate to Direct Relief", lambda: webbrowser.open("https://www.directrelief.org/donate")).pack(side="left")
         self.button(row, "Copy project link", self.copy_link).pack(side="left", padx=6)
-        self.button(row, "Community Pro", self.claim_supporter).pack(side="left")
+        self.button(row, "I shared the project", lambda: self.activate_supporter("sharing")).pack(side="left")
+        self.button(row, "I donated", lambda: self.activate_supporter("donation")).pack(side="left", padx=6)
 
-    def claim_supporter(self):
-        dialog = tk.Toplevel(self.root)
-        dialog.title("Community Pro")
-        dialog.transient(self.root)
-        frame = tk.Frame(dialog, bg=PAPER, padx=22, pady=18)
-        frame.pack(fill="both", expand=True)
-        self.label(frame, "Community Pro", size=15, bold=True).pack(anchor="w")
-        self.label(frame, "Unlock custom focus timers by sharing VizioControl or donating directly to Direct Relief. Participation is self-reported.",
-                   fg=MUTED, wrap=380).pack(fill="x", pady=(6, 12))
+    def activate_supporter(self, route):
+        def claim():
+            self.account.claim_supporter(route)
+            return self.account_summary()
+        self.account_job(claim, self.account_ready)
 
-        def claim(route):
-            dialog.destroy()
-            self.account_job(lambda: self.account.claim_supporter(route),
-                             lambda _: self.account_note.set("Community Pro enabled for this account."))
+    def show_account_mode(self, mode):
+        self.account_mode = mode
+        self.show("Account")
 
-        self.button(frame, "I shared the project", lambda: claim("sharing")).pack(fill="x", pady=3)
-        self.button(frame, "I donated directly", lambda: claim("donation")).pack(fill="x", pady=3)
+    def account_form(self, panel):
+        mode = self.account_mode
+        fields = {
+            "login": ("Email", "Password"),
+            "create": ("Email", "Password", "Confirm password"),
+            "password": ("Current password (if set)", "New password", "Confirm password"),
+        }[mode]
+        entries = {}
+        for name in fields:
+            self.label(panel, name).pack(anchor="w")
+            entry = ttk.Entry(panel, show="" if name == "Email" else "•", width=36)
+            entry.pack(anchor="w", pady=(2, 7))
+            entries[name] = entry
+
+        def submit():
+            values = {name: entry.get() for name, entry in entries.items()}
+            password = values.get("New password", values.get("Password", ""))
+            if "Confirm password" in values and values["Confirm password"] != password:
+                self.account_note.set("The passwords don’t match.")
+                return
+            def work():
+                if mode == "password":
+                    self.account.update_password(password, values["Current password (if set)"])
+                else:
+                    self.account.password_login(values["Email"], password, create=mode == "create")
+                return self.account_summary()
+            self.account_job(work, self.account_ready, failure=self.account_problem)
+
+        action = {"login": "Log in", "create": "Create account", "password": "Save password"}[mode]
+        self.button(panel, action, submit, primary=True).pack(anchor="w", pady=(2, 6))
+        alternate = "create" if mode == "login" else "login"
+        other = "Create an account" if mode == "login" else "Back"
+        self.button(panel, other, lambda: self.show_account_mode(alternate)).pack(anchor="w")
+        for entry in entries.values():
+            entry.bind("<Return>", lambda _: submit())
+
+    def account_problem(self, error):
+        self.account_note.set(str(error) if isinstance(error, AccountError) else "Could not contact Appwrite.")
+
+    def account_ready(self, result):
+        email, backup, active, count, sync_key = result
+        self.account_identity = email
+        self.sync_key = sync_key
+        self.account_mode = "login"
+        self.account_note.set(f"Signed in as {email} · " + ("TV backup saved" if backup else "No TV backup yet"))
+        total = f"{count:,} supporter accounts" if count is not None else "Supporter count unavailable"
+        self.supporter_note.set(f"{'Pro active' if active else 'Free account'} · {total}")
+        if self.page == "Account":
+            self.show("Account")
+
+    def account_logout(self, _):
+        self.account_identity = self.sync_key = None
+        self.account_note.set("Signed out on this PC.")
+        if self.page == "Account":
+            self.show_account_mode("login")
 
     def copy_link(self):
         self.root.clipboard_clear()
@@ -614,8 +674,14 @@ class ControlPanel:
 
     def account_summary(self):
         user = self.account.call("GET", "")
-        backup = self.account.call("GET", "/prefs").get("tvBackup")
-        return f"Signed in as {user['email']} · " + ("TV backup saved" if backup else "No TV backup yet")
+        preferences = self.account.call("GET", "/prefs")
+        try:
+            count = self.account.supporter_count()
+        except Exception:
+            count = None
+        return (user["email"], bool(preferences.get("tvBackup")),
+                preferences.get("supporter") in {"sharing", "donation"}, count,
+                self.account.sync_settings(user["email"]))
 
     def account_job(self, operation, success, *, failure=None):
         if self.account_busy:
@@ -637,17 +703,63 @@ class ControlPanel:
 
         self.submit(self.update_jobs, operation, done, error=failed)
 
-    def email_login(self):
-        email = simpledialog.askstring("Sign in", "Email address", parent=self.root)
-        if not email:
+    def enable_sync(self):
+        if self.sync_key:
+            self.account.sync_file.unlink(missing_ok=True)
+            self.sync_key = None
+            self.show("Account")
+            self.status.set("Automatic backup turned off.")
             return
+        path = filedialog.askopenfilename(parent=self.root, title="Choose your saved recovery key",
+                                          filetypes=[("Recovery key", "*.key")])
+        if not path:
+            return
+        try:
+            with Path(path).open("rb") as file:
+                key = file.read(64).strip()
+            Fernet(key)
+        except (OSError, ValueError):
+            self.status.set("This file does not contain a valid recovery key.")
+            return
+        if self.profiles.devices:
+            self.sync_pairings(key)
+        else:
+            identity = self.account_identity
+            def work():
+                devices = self.account.restore(key)
+                self.account.save_sync_settings(identity, key)
+                return devices
+            def restored(devices):
+                self.sync_key = key
+                self.restore_devices(devices)
+            self.account_job(work, restored, failure=self.account_problem)
 
-        def sent(token):
-            code = simpledialog.askstring("Check your email", "Enter the verification code.", parent=self.root)
-            if code:
-                self.account_job(lambda: self.account.verify(token, code),
-                                 lambda address: self.account_note.set(f"Signed in as {address}"))
-        self.account_job(lambda: self.account.request_code(email), sent)
+    def resume_cloud_pairings(self):
+        def work():
+            summary = self.account_summary()
+            key = summary[-1]
+            return summary, self.account.restore(key) if key and not self.profiles.devices else []
+        def loaded(result):
+            summary, devices = result
+            self.account_ready(summary)
+            if devices and not self.profiles.devices:
+                self.profiles.set_device(devices[0])
+                for device in devices[1:]:
+                    self.profiles.set_device(device)
+                self.activate(devices[0])
+                self.status.set("Restored your saved TV pairing from Appwrite.")
+        self.account_job(work, loaded, failure=self.account_problem)
+
+    def sync_pairings(self, key=None):
+        key = key or self.sync_key
+        devices = list(self.profiles.devices)
+        if not key or not devices:
+            return
+        def work():
+            self.account.backup(devices, self.profiles.device_id, key)
+            self.account.save_sync_settings(self.account_identity, key)
+            return self.account_summary()
+        self.account_job(work, self.account_ready, failure=self.account_problem)
 
     def save_recovery_key(self):
         path = filedialog.asksaveasfilename(parent=self.root, initialfile="VizioControl-recovery.key",
