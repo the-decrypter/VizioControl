@@ -1,6 +1,7 @@
 """Windows remote for paired VIZIO SmartCast TVs."""
 
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 OWNER = "the-decrypter"
-REPOSITORY = f"{OWNER}/VizioControl---exe-jailbreaker-for-all-vizio-tv"
+REPOSITORY = f"{OWNER}/VizioControl"
 PROJECT_URL = f"https://github.com/{REPOSITORY}"
+DISPLAY_URL = f"https://{OWNER}.github.io/{REPOSITORY.split('/')[1]}/display/"

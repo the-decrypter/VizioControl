@@ -1,0 +1,121 @@
+"""Email-code sessions and opt-in encrypted TV backups on Appwrite Cloud."""
+import json
+import os
+import re
+import tempfile
+import uuid
+from dataclasses import asdict
+
+import requests
+from cryptography.fernet import Fernet, InvalidToken
+
+from viziocontrol.profiles import DATA_DIR, Profile, protect, tv_address
+
+CONFIG_URL = "https://the-decrypter.github.io/VizioControl/account.json"
+
+
+class AccountError(Exception):
+    pass
+
+
+class Account:
+    def __init__(self, directory=DATA_DIR):
+        self.file = directory / "account-session.bin"
+        self.http = requests.Session()
+        self.endpoint = ""
+        self.project = ""
+
+    def connect(self):
+        if self.endpoint:
+            return
+        response = requests.get(CONFIG_URL, timeout=10, allow_redirects=False)
+        if response.status_code != 200:
+            raise AccountError("The account service is not configured yet.")
+        config = response.json()
+        endpoint, project = config.get("endpoint", ""), config.get("project", "")
+        if not re.fullmatch(r"https://(?:[a-z0-9-]+\.)?cloud\.appwrite\.io/v1", endpoint) or not re.fullmatch(r"[A-Za-z0-9._-]{1,36}", project):
+            raise AccountError("The published account service configuration is invalid.")
+        self.endpoint, self.project = endpoint, project
+        if self.file.is_file():
+            try:
+                stored = json.loads(protect(self.file.read_bytes(), decrypt=True))
+                if stored["project"] == project and stored["endpoint"] == endpoint:
+                    self.http.cookies.update(stored["cookies"])
+            except (ValueError, KeyError, TypeError, OSError):
+                self.http.cookies.clear()
+
+    def call(self, method, path, body=None):
+        self.connect()
+        response = self.http.request(method, self.endpoint + "/account" + path,
+                                     headers={"X-Appwrite-Project": self.project}, json=body,
+                                     timeout=15, allow_redirects=False)
+        if response.status_code == 429:
+            raise AccountError("Too many requests. Wait before trying again.")
+        if response.status_code == 401:
+            raise AccountError("Sign in again or request a fresh email code.")
+        if not 200 <= response.status_code < 300:
+            raise AccountError(f"The account service declined the request (HTTP {response.status_code}).")
+        return response.json() if response.content else {}
+
+    def request_code(self, email):
+        token = self.call("POST", "/tokens/email", {"email": email.strip(), "userId": uuid.uuid4().hex})
+        return token["$id"]
+
+    def verify(self, token, code):
+        self.call("POST", "/sessions/token", {"tokenId": token, "secret": code.strip()})
+        user = self.call("GET", "")
+        self.file.parent.mkdir(parents=True, exist_ok=True)
+        data = json.dumps({"project": self.project, "endpoint": self.endpoint,
+                           "cookies": self.http.cookies.get_dict()}).encode()
+        with tempfile.NamedTemporaryFile(dir=self.file.parent, delete=False) as f:
+            temp = f.name
+            f.write(protect(data))
+        try:
+            os.replace(temp, self.file)
+        finally:
+            if os.path.exists(temp):
+                os.unlink(temp)
+        return user["email"]
+
+    def sign_out(self):
+        try:
+            self.call("DELETE", "/sessions/current")
+        finally:
+            self.http.cookies.clear()
+            self.file.unlink(missing_ok=True)
+
+    def backup(self, devices, device_id, key):
+        preferences = self.call("GET", "/prefs")
+        if preferences.get("tvBackup"):
+            self.decode(preferences["tvBackup"], key)
+        payload = json.dumps({"version": 1, "client": device_id, "tvs": [asdict(p) for p in devices]}).encode()
+        preferences["tvBackup"] = Fernet(key).encrypt(payload).decode()
+        if len(json.dumps(preferences).encode()) > 60000:
+            raise AccountError("This backup is too large for account storage.")
+        self.call("PATCH", "/prefs", {"prefs": preferences})
+
+    @staticmethod
+    def decode(ciphertext, key):
+        try:
+            payload = json.loads(Fernet(key).decrypt(ciphertext.encode()))
+            if payload["version"] != 1:
+                raise ValueError
+            return [Profile(str(p["name"])[:45], tv_address(p["address"]), str(p["token"])) for p in payload["tvs"]]
+        except (ValueError, InvalidToken, KeyError, TypeError):
+            raise AccountError("The recovery key does not open this backup.") from None
+
+    def restore(self, key):
+        backup = self.call("GET", "/prefs").get("tvBackup")
+        if not backup:
+            raise AccountError("There is no TV backup on this account.")
+        return self.decode(backup, key)
+
+    def claim_supporter(self, route):
+        if route not in {"sharing", "donation"}:
+            raise ValueError("Unknown supporter route")
+        preferences = self.call("GET", "/prefs")
+        preferences["supporter"] = route
+        self.call("PATCH", "/prefs", {"prefs": preferences})
+
+    def has_supporter(self):
+        return self.call("GET", "/prefs").get("supporter") in {"sharing", "donation"}

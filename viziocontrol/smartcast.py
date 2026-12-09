@@ -56,3 +56,13 @@ async def state(tv):
 async def device_info(tv):
     results = await asyncio.gather(optional(tv.get_model_name()), optional(tv.get_version()))
     return tuple(value or "Unavailable" for value in results)
+
+
+async def select_input(tv, item):
+    name = item.cname or item.name
+    await tv.set_input(name)
+    for _ in range(12):
+        await asyncio.sleep(0.5)
+        if any(i.is_current and (i.cname or i.name) == name for i in await tv.get_inputs()):
+            return True
+    return False

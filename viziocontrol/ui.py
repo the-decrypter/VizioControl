@@ -7,34 +7,40 @@ import tkinter as tk
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from tkinter import font, messagebox, simpledialog, ttk
+from tkinter import filedialog, font, messagebox, simpledialog, ttk
+from cryptography.fernet import Fernet
 
-from vizaio import VizioAuthError, VizioConnectionError, VizioError
+from vizaio import AppConfig, VizioAuthError, VizioConnectionError, VizioError
+from vizaio.errors import VizioBusyError
 from vizaio.discovery import discover
 
-from viziocontrol import OWNER, PROJECT_URL, VERSION, smartcast, updates
+from viziocontrol import DISPLAY_URL, OWNER, PROJECT_URL, VERSION, smartcast, updates
 from viziocontrol.profiles import Profile, Profiles, tv_address
+from viziocontrol.accounts import Account, AccountError
 
-INK = "#192536"
-MUTED = "#4c5c70"
-PAPER = "#ffffff"
-BACKGROUND = "#f3f5f8"
-BORDER = "#dce3ec"
-ACCENT = "#254d79"
-SELECTED = "#e3edf8"
-TRACK = "#e9edf3"
-GREEN = "#286143"
+INK = "#f0f2ef"
+MUTED = "#b5babb"
+PAPER = "#282b2e"
+BACKGROUND = "#1b1d20"
+BORDER = "#454a4d"
+ACCENT = "#c4dad0"
+SELECTED = "#3e4848"
+TRACK = "#353a3d"
+GREEN = "#adcfb7"
 
-PAGES = ("Remote", "Inputs & apps", "TVs", "Settings")
+PAGES = ("Remote", "Inputs & apps", "TVs", "Account", "Settings")
 KEYBOARD = {"Up": "UP", "Down": "DOWN", "Left": "LEFT", "Right": "RIGHT",
             "Return": "OK", "BackSpace": "BACK", "Home": "SMARTCAST"}
-TITLES = {"Remote": "Remote", "Inputs & apps": "Inputs and apps", "TVs": "TVs", "Settings": "Settings"}
+TITLES = {"Remote": "Remote", "Inputs & apps": "Inputs and apps", "TVs": "TVs", "Account": "Account", "Settings": "Settings"}
 
 
 class ControlPanel:
     def __init__(self, root, profiles):
         self.root = root
         self.profiles = profiles
+        self.account = Account()
+        self.account_busy = False
+        self.account_note = tk.StringVar(value="Email sign-in and encrypted TV backups")
         self.tv_jobs = ThreadPoolExecutor(max_workers=1, thread_name_prefix="smartcast")
         self.update_jobs = ThreadPoolExecutor(max_workers=1, thread_name_prefix="updates")
         self.events = queue.SimpleQueue()
@@ -84,14 +90,16 @@ class ControlPanel:
                         lightcolor=PAPER, darkcolor=PAPER, padding=(12, 8))
         style.map("TButton", background=[("pressed", SELECTED), ("active", TRACK)],
                   bordercolor=[("focus", ACCENT)], foreground=[("disabled", "#748193")])
-        style.configure("Primary.TButton", background=ACCENT, foreground=PAPER,
+        style.configure("Primary.TButton", background=ACCENT, foreground=BACKGROUND,
                         bordercolor=ACCENT, lightcolor=ACCENT, darkcolor=ACCENT)
-        style.map("Primary.TButton", background=[("disabled", TRACK), ("active", "#193c63")],
+        style.map("Primary.TButton", background=[("disabled", TRACK), ("active", "#dce9e3")],
                   foreground=[("disabled", MUTED)], bordercolor=[("focus", "#142538")])
         style.configure("Nav.TButton", anchor="w", padding=(14, 11), borderwidth=0)
         style.configure("Selected.Nav.TButton", anchor="w", padding=(14, 11),
                         borderwidth=0, background=SELECTED, foreground=ACCENT)
-        style.configure("TEntry", padding=6, fieldbackground=PAPER, bordercolor=BORDER)
+        style.configure("TEntry", padding=6, foreground=INK, insertcolor=INK, fieldbackground=BACKGROUND, bordercolor=BORDER)
+        self.root.option_add("*TCombobox*Listbox.background", PAPER)
+        self.root.option_add("*TCombobox*Listbox.foreground", INK)
         style.configure("TCombobox", padding=6, fieldbackground=PAPER, bordercolor=BORDER,
                         background=TRACK, arrowcolor=INK)
         style.map("TCombobox", fieldbackground=[("readonly", PAPER)], foreground=[("readonly", INK)])
@@ -156,6 +164,7 @@ class ControlPanel:
             self.body.columnconfigure(column, weight=1, uniform="cards")
 
     def show(self, page):
+        animate = bool(self.page and self.page != page)
         self.page = page
         self.heading.configure(text=TITLES[page])
         for name, widget in self.navigation.items():
@@ -165,8 +174,13 @@ class ControlPanel:
         for column in range(2):
             self.body.columnconfigure(column, weight=0, uniform="")
         pages = {"Remote": self.remote_page, "Inputs & apps": self.sources_page,
-                 "TVs": self.devices_page, "Settings": self.settings_page}
+                 "TVs": self.devices_page, "Account": self.account_page, "Settings": self.settings_page}
         pages[page]()
+        if animate:
+            motion = ctypes.c_int()
+            if ctypes.windll.user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(motion), 0) and motion.value:
+                for delay, offset in ((0, 7), (16, 4), (32, 2), (48, 1), (64, 0)):
+                    self.root.after(delay, lambda x=offset: self.body.grid_configure(padx=(x, 0)))
 
     def render_device(self):
         self.device_text.set(self.profile.name if self.profile else "No TV selected")
@@ -265,10 +279,36 @@ class ControlPanel:
         self.button(row, "Load apps", self.load_apps, enabled=bool(self.profile)).pack(side="right")
         self.label(apps, "Available apps depend on the TV model, firmware and region.", fg=MUTED, size=9, wrap=295).pack(
             fill="x", pady=(10, 0))
+        display = self.card(self.body, "Ambient display", 1, 0, span=2, pady=(14, 0))
+        self.label(display, "Slate coast  ·  Clock or focus timer", fg=MUTED).pack(anchor="w")
+        row = tk.Frame(display, bg=PAPER)
+        row.pack(fill="x", pady=(10, 0))
+        for label, duration in (("Show clock", 0), ("25 min focus", 25), ("5 min break", 5)):
+            self.button(row, label, lambda m=duration: self.launch_display(m),
+                        enabled=bool(self.profile)).pack(side="left", padx=(0, 6))
+        self.button(row, "Preview", lambda: webbrowser.open(DISPLAY_URL)).pack(side="right")
+        self.button(display, "Custom focus timer…", self.custom_timer, enabled=bool(self.profile)).pack(anchor="w", pady=(8, 0))
         if self.profile:
             self.load_inputs()
         else:
             self.status.set("Select a paired TV to use inputs and apps.")
+
+    def custom_timer(self):
+        def available(supporter):
+            if not supporter:
+                self.status.set("Custom timers are available with Community Pro in Account.")
+                return
+            minutes = simpledialog.askinteger("Focus timer", "Minutes", minvalue=1, maxvalue=180, parent=self.root)
+            if minutes:
+                self.launch_display(minutes)
+        self.account_job(self.account.has_supporter, available)
+
+    def launch_display(self, minutes):
+        url = DISPLAY_URL + (f"#{minutes}" if minutes else "")
+        config = AppConfig(app_id="17", name_space=4, message=url)
+        self.on_tv(lambda tv: tv.launch_app_config(config),
+                   lambda _: self.status.set("Ambient display requested. Press Home on the TV to exit."),
+                   "Opening the ambient display…")
 
     def load_inputs(self):
         combo = self.inputs
@@ -294,8 +334,10 @@ class ControlPanel:
         choice = self.inputs.current()
         if choice >= 0:
             item = self.input_records[choice]
-            self.on_tv(lambda tv: tv.set_input(item.cname or item.name),
-                       lambda _: self.refresh_state(), f"Switching to {item.name}…")
+            def finished(confirmed):
+                self.refresh_state(quiet=True)
+                self.status.set(f"Switched to {item.name}." if confirmed else "The TV has not confirmed the new input yet.")
+            self.on_tv(lambda tv: smartcast.select_input(tv, item), finished, f"Switching to {item.name}…")
 
     def load_apps(self):
         combo = self.apps
@@ -516,11 +558,139 @@ class ControlPanel:
 
         self.on_tv(smartcast.device_info, loaded, "Reading TV details…")
 
+    def account_page(self):
+        self.body.columnconfigure(0, weight=1)
+        panel = self.card(self.body, "Account", 0, 0)
+        self.label(panel, variable=self.account_note, fg=MUTED).pack(anchor="w", pady=(0, 8))
+        row = tk.Frame(panel, bg=PAPER)
+        row.pack(fill="x")
+        self.button(row, "Sign in with email", self.email_login, primary=True).pack(side="left")
+        self.button(row, "Sign out", lambda: self.account_job(self.account.sign_out,
+                    lambda _: self.account_note.set("Signed out on this PC."))).pack(side="left", padx=6)
+        backup = self.card(self.body, "Pairing backup", 1, 0, pady=(12, 0))
+        self.label(backup, "Back up paired TVs to your account. Keep the recovery key to restore on another PC.",
+                   fg=MUTED, wrap=590).pack(anchor="w")
+        row = tk.Frame(backup, bg=PAPER)
+        row.pack(fill="x", pady=(10, 0))
+        for label, callback in (("Save a new key", self.save_recovery_key),
+                                ("Back up TVs", lambda: self.cloud_backup(False)),
+                                ("Restore TVs", lambda: self.cloud_backup(True))):
+            self.button(row, label, callback).pack(side="left", padx=(0, 6))
+        community = self.card(self.body, "Community", 2, 0, pady=(12, 0))
+        self.label(community, "Donations go directly to Direct Relief.", fg=MUTED).pack(anchor="w")
+        row = tk.Frame(community, bg=PAPER)
+        row.pack(fill="x", pady=(8, 0))
+        self.button(row, "Donate to Direct Relief", lambda: webbrowser.open("https://www.directrelief.org/donate")).pack(side="left")
+        self.button(row, "Copy project link", self.copy_link).pack(side="left", padx=6)
+        self.button(row, "Community Pro", self.claim_supporter).pack(side="left")
+
+    def claim_supporter(self):
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Community Pro")
+        dialog.transient(self.root)
+        frame = tk.Frame(dialog, bg=PAPER, padx=22, pady=18)
+        frame.pack(fill="both", expand=True)
+        self.label(frame, "Community Pro", size=15, bold=True).pack(anchor="w")
+        self.label(frame, "Unlock custom focus timers by sharing VizioControl or donating directly to Direct Relief. Participation is self-reported.",
+                   fg=MUTED, wrap=380).pack(fill="x", pady=(6, 12))
+
+        def claim(route):
+            dialog.destroy()
+            self.account_job(lambda: self.account.claim_supporter(route),
+                             lambda _: self.account_note.set("Community Pro enabled for this account."))
+
+        self.button(frame, "I shared the project", lambda: claim("sharing")).pack(fill="x", pady=3)
+        self.button(frame, "I donated directly", lambda: claim("donation")).pack(fill="x", pady=3)
+
+    def copy_link(self):
+        self.root.clipboard_clear()
+        self.root.clipboard_append(PROJECT_URL)
+        self.status.set("Project link copied.")
+
+    def account_job(self, operation, success):
+        if self.account_busy:
+            self.status.set("An account request is already running.")
+            return
+        self.account_busy = True
+        self.status.set("Contacting the account service…")
+
+        def done(result):
+            self.account_busy = False
+            self.status.set("Account request completed.")
+            success(result)
+
+        def failed(error):
+            self.account_busy = False
+            self.status.set(str(error) if isinstance(error, AccountError) else "Could not complete the account request.")
+
+        self.submit(self.update_jobs, operation, done, error=failed)
+
+    def email_login(self):
+        email = simpledialog.askstring("Sign in", "Email address", parent=self.root)
+        if not email:
+            return
+
+        def sent(token):
+            code = simpledialog.askstring("Check your email", "Enter the verification code.", parent=self.root)
+            if code:
+                self.account_job(lambda: self.account.verify(token, code),
+                                 lambda address: self.account_note.set(f"Signed in as {address}"))
+        self.account_job(lambda: self.account.request_code(email), sent)
+
+    def save_recovery_key(self):
+        path = filedialog.asksaveasfilename(parent=self.root, initialfile="VizioControl-recovery.key",
+                                            title="Save a new recovery key", defaultextension=".key")
+        if path:
+            try:
+                with Path(path).open("xb") as file:
+                    file.write(Fernet.generate_key())
+                self.status.set("Recovery key saved. Keep it somewhere private.")
+            except OSError:
+                self.status.set("Choose a new writable file for the recovery key.")
+
+    def cloud_backup(self, restore):
+        if not restore and not self.profiles.devices:
+            self.status.set("Pair a TV before creating a backup.")
+            return
+        path = filedialog.askopenfilename(parent=self.root, title="Select your VizioControl recovery key",
+                                          filetypes=[("Recovery key", "*.key")])
+        if not path:
+            return
+        try:
+            with Path(path).open("rb") as file:
+                key = file.read(64).strip()
+            Fernet(key)
+        except (ValueError, OSError):
+            self.status.set("This file does not contain a valid recovery key.")
+            return
+        if restore:
+            self.account_job(lambda: self.account.restore(key), self.restore_devices)
+        else:
+            devices = list(self.profiles.devices)
+            self.account_job(lambda: self.account.backup(devices, self.profiles.device_id, key),
+                             lambda _: self.account_note.set("Encrypted TV backup saved."))
+
+    def restore_devices(self, recovered):
+        if not messagebox.askyesno("Restore pairings", f"Merge {len(recovered)} saved TVs into this PC? Matching addresses will be replaced.", parent=self.root):
+            return
+        old = self.profiles.devices
+        combined = {p.address: p for p in old}
+        combined.update({p.address: p for p in recovered})
+        self.profiles.devices = list(combined.values())
+        try:
+            self.profiles.save()
+        except OSError:
+            self.profiles.devices = old
+            raise
+        active = self.profile.address if self.profile else self.profiles.active
+        self.activate(combined.get(active) or next(iter(combined.values()), None), page="TVs")
+        self.status.set(f"Restored {len(recovered)} saved TVs.")
+
     def settings_page(self):
         self.body.columnconfigure(0, weight=1)
         settings = self.card(self.body, "Software updates", 0, 0, pady=(0, 12))
         self.automatic = tk.BooleanVar(value=self.profiles.auto_updates)
-        ttk.Checkbutton(settings, text="Check for updates at startup", variable=self.automatic,
+        ttk.Checkbutton(settings, text="Automatically install verified updates at startup", variable=self.automatic,
                         command=self.toggle_updates).pack(anchor="w")
         self.update_detail = self.label(settings, self.update_message, fg=MUTED, wrap=665)
         self.update_detail.pack(fill="x", pady=(5, 9))
@@ -567,6 +737,9 @@ class ControlPanel:
             self.release = release
             message = f"Version {release.tag.removeprefix('v')} is available." if release else "You are up to date."
             self.update_ui(message)
+            if release and not manual and self.profiles.auto_updates and getattr(sys, "frozen", False):
+                self.install_update()
+                return
             if manual or release:
                 self.status.set(message + (" Open Settings to update." if release and self.page != "Settings" else ""))
 
@@ -690,7 +863,9 @@ class ControlPanel:
             button.state(["!disabled"])
 
     def report_error(self, error, pairing=False):
-        if isinstance(error, VizioAuthError):
+        if isinstance(error, VizioBusyError):
+            message = "The TV is busy. Dismiss any pairing dialog, wait a moment and try again."
+        elif isinstance(error, VizioAuthError):
             message = "Pairing was refused. Check the TV PIN and try again." if pairing else "Pair this TV again from TVs."
         elif isinstance(error, VizioConnectionError):
             message = "TV unavailable. Check its power, address and network."

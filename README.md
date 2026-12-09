@@ -4,7 +4,7 @@ VizioControl is a Windows remote for compatible VIZIO SmartCast TVs. It was crea
 
 ## Get started
 
-1. Download **VizioControl.exe** from [GitHub Releases](https://github.com/the-decrypter/VizioControl---exe-jailbreaker-for-all-vizio-tv/releases/latest).
+1. Download **VizioControl.exe** from [GitHub Releases](https://github.com/the-decrypter/VizioControl/releases/latest).
 2. Save it to a folder you can write to, then open it. The Windows EXE includes Python.
 3. Turn on your TV and connect the TV and PC to the same local network.
 4. Open **TVs**, use **Find TVs** or enter the TV's IPv4 address, then select **Request PIN**. Enter the code displayed on the TV.
@@ -13,7 +13,17 @@ Use **Remote** for navigation, power, volume, playback and channels. **Inputs an
 
 If discovery finds nothing, enter the address from the TV's network menu. The manual field also accepts an explicit port, for example `192.168.1.50:7345`. If the TV only responds while powered on, check whether the TV offers **Quick Start** under its power settings.
 
-## Changes in 2.0
+## Graphite edition · 2.1
+
+The graphite interface uses Windows keyboard navigation and respects the Windows animation preference. Launch a coastal clock, a five-minute break or a 25-minute focus session from **Inputs and apps**. [Preview the TV display](https://the-decrypter.github.io/VizioControl/display/)
+
+Automatic updates are enabled by default. At startup the Windows build checks for a newer stable release, verifies the EXE against GitHub's digest, tests that it starts, replaces the old file and relaunches. You can turn this off in Settings.
+
+On a physical V505-J09 running firmware 1.720.9.1-1, we verified PIN pairing, saved-token reuse, volume changes, HDMI switching and return to SmartCast. Input selection now waits for the TV to confirm its new source.
+
+An optional Account panel supports Appwrite email sign-in and user-encrypted pairing backups when the hosted account service is configured. Save the recovery key separately. A lost key cannot decrypt an existing backup. Donations use Direct Relief's own site.
+
+## Earlier releases
 
 - Rebuilt the app around a traditional Windows control panel with four views, status polling, keyboard navigation, and clearer pairing feedback.
 - Added saved TV switching, firmware details and app catalog filtering using the TV's hardware and firmware.
@@ -21,7 +31,7 @@ If discovery finds nothing, enter the address from the TV's network menu. The ma
 - Imports compatible 1.x TV pairings on first run. The new configuration uses Windows DPAPI to encrypt tokens for the current Windows user. New settings live in `%LOCALAPPDATA%\VizioControl`.
 - Removed the old App Maker, experimental DNS and raw HTTP tools, and screen mirroring from the Windows remote.
 
-The previous builds are available in [Releases](https://github.com/the-decrypter/VizioControl---exe-jailbreaker-for-all-vizio-tv/releases). Upgrade from 1.x by downloading 2.0 manually. In-app installation applies to subsequent releases. The downloadable EXE is unsigned.
+The previous builds are available in the [original release archive](https://github.com/the-decrypter/VizioControl---exe-jailbreaker-for-all-vizio-tv/releases). Download the current release manually when upgrading from 1.x. The downloadable EXE is unsigned.
 
 ## Build from source
 
