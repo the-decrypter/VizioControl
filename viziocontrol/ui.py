@@ -1251,6 +1251,11 @@ class ControlPanel:
             self.body, "SmartCast apps", 0, 1, padx=(7, 0),
             subtitle="Catalog filtered for your TV hardware and region"
         )
+        self.app_names = []
+        self.label(apps, "Search apps", size=9, fg=MUTED).pack(anchor="w")
+        self.app_search = ttk.Entry(apps, state="disabled")
+        self.app_search.pack(fill="x", pady=(4, 6))
+        self.app_search.bind("<KeyRelease>", lambda _: self.filter_apps())
         self.apps = ttk.Combobox(apps, state="disabled")
         self.apps.pack(fill="x", pady=(0, 10))
         row = tk.Frame(apps, bg=PAPER)
@@ -1448,17 +1453,25 @@ class ControlPanel:
         def loaded(records):
             if not combo.winfo_exists():
                 return
-            names = sorted({item.name for item in records}, key=str.casefold)
-            combo.configure(values=names, state="readonly" if names else "disabled")
-            if names:
-                combo.current(0)
-                self.launch_button.state(["!disabled"])
-            else:
-                combo.set("")
-                self.launch_button.state(["disabled"])
-            self.status.set(f"{len(names)} apps available." if names else "No catalog apps are available for this TV.")
+            self.app_names = sorted({item.name for item in records}, key=str.casefold)
+            self.app_search.configure(state="normal" if self.app_names else "disabled")
+            self.filter_apps()
+            if not self.app_names:
+                self.status.set("No catalog apps are available for this TV.")
 
         self.on_tv(lambda tv: tv.list_available_apps(), loaded, "Loading the SmartCast app catalog…")
+
+    def filter_apps(self):
+        query = self.app_search.get().strip().casefold()
+        matches = [name for name in self.app_names if query in name.casefold()]
+        selected = self.apps.get()
+        self.apps.configure(values=matches, state="readonly" if matches else "disabled")
+        if matches:
+            self.apps.current(matches.index(selected) if selected in matches else 0)
+        else:
+            self.apps.set("")
+        self.launch_button.state(["!disabled" if matches else "disabled"])
+        self.status.set(f"{len(matches)} of {len(self.app_names)} apps shown.")
 
     def launch_app(self):
         name = self.apps.get()
