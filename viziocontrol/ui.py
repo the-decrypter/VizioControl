@@ -16,7 +16,7 @@ from vizaio.discovery import discover
 
 from viziocontrol import DISPLAY_URL, OWNER, PROJECT_URL, VERSION, smartcast, updates
 from viziocontrol.profiles import Profile, Profiles, tv_address
-from viziocontrol.accounts import Account, AccountError
+from viziocontrol.accounts import Account, AccountError, SessionExpired
 
 INK = "#f2f7ff"
 MUTED = "#a5b9d3"
@@ -47,6 +47,7 @@ class ControlPanel:
         self.account_note = tk.StringVar(value="Sign in to manage encrypted TV backups.")
         self.account_mode = "login"
         self.account_identity = None
+        self.password_reset = None
         self.supporter_note = tk.StringVar(value="")
         self.sync_key = None
         self.effect = None
@@ -740,11 +741,13 @@ class ControlPanel:
             "login": ("Email", "Password"),
             "create": ("Email", "Password", "Confirm password"),
             "password": ("Current password (if set)", "New password", "Confirm password"),
+            "recover": ("Email",),
+            "reset": ("Recovery code", "New password", "Confirm password"),
         }[mode]
         entries = {}
         for name in fields:
             self.label(panel, name).pack(anchor="w")
-            entry = ttk.Entry(panel, show="" if name == "Email" else "•", width=36)
+            entry = ttk.Entry(panel, show="" if name in {"Email", "Recovery code"} else "•", width=36)
             entry.pack(anchor="w", pady=(2, 7))
             entries[name] = entry
 
@@ -754,28 +757,52 @@ class ControlPanel:
             if "Confirm password" in values and values["Confirm password"] != password:
                 self.account_note.set("The passwords don’t match.")
                 return
+            if mode == "recover":
+                email = values["Email"].strip()
+                def sent(token):
+                    self.password_reset = (email, token)
+                    self.account_note.set("If an account exists for this email, a recovery code is on its way.")
+                    if self.page == "Account":
+                        self.show_account_mode("reset")
+                self.account_job(lambda: self.account.request_password_reset(email), sent, failure=self.account_problem)
+                return
+
             def work():
                 if mode == "password":
                     self.account.update_password(password, values["Current password (if set)"])
+                elif mode == "reset":
+                    email, token = self.password_reset
+                    self.account.reset_password(email, token, values["Recovery code"], password)
                 else:
                     self.account.password_login(values["Email"], password, create=mode == "create")
                 return self.account_summary()
             self.account_job(work, self.account_ready, failure=self.account_problem)
 
-        action = {"login": "Log in", "create": "Create account", "password": "Save password"}[mode]
+        action = {"login": "Log in", "create": "Create account", "password": "Save password",
+                  "recover": "Send recovery code", "reset": "Reset password and log in"}[mode]
         self.button(panel, action, submit, primary=True).pack(anchor="w", pady=(2, 6))
         alternate = "create" if mode == "login" else "login"
         other = "Create an account" if mode == "login" else "Back"
         self.button(panel, other, lambda: self.show_account_mode(alternate)).pack(anchor="w")
+        if mode in {"login", "create", "reset"}:
+            label = "Request a new code" if mode == "reset" else "Forgot password?"
+            self.button(panel, label, lambda: self.show_account_mode("recover")).pack(anchor="w", pady=(6, 0))
         for entry in entries.values():
             entry.bind("<Return>", lambda _: submit())
 
     def account_problem(self, error):
+        if isinstance(error, SessionExpired):
+            self.account.clear_session()
+            self.account_identity = self.sync_key = None
+            self.account_mode = "login"
+            if self.page == "Account":
+                self.show("Account")
         self.account_note.set(str(error) if isinstance(error, AccountError) else "Could not contact Appwrite.")
 
     def account_ready(self, result):
         email, backup, active, count, sync_key = result
         self.account_identity = email
+        self.password_reset = None
         self.sync_key = sync_key
         self.account_mode = "login"
         self.account_note.set(f"Signed in as {email} · " + ("TV backup saved" if backup else "No TV backup yet"))
