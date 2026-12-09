@@ -1,0 +1,29 @@
+name: Publish supporter count
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+permissions:
+  contents: write
+concurrency:
+  group: supporter-counter
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Count active supporter accounts
+        env:
+          APPWRITE_SUPPORTER_READ_KEY: ${{ secrets.APPWRITE_SUPPORTER_READ_KEY }}
+        run: python3 scripts/count_supporters.py
+      - name: Publish the aggregate
+        run: |
+          git add docs/supporters.json
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Refresh Community Pro supporter count'
+          git pull --rebase origin main
+          git push origin HEAD:main
+
