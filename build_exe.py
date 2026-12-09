@@ -39,6 +39,7 @@ if __name__ == "__main__":
     )
     args = ["--clean", "--noconfirm", "--onefile", "--windowed", "--name", "VizioControl",
             "--specpath", "build", "--icon", str(icon), "--add-data", f"{icon}:.",
+            "--add-data", f"{root / 'viziocontrol' / 'assets'}:viziocontrol/assets",
             "--version-file", str(version_info), "--collect-data", "vizaio", "--collect-submodules", "zeroconf"]
     for dependency in metadata:
         args.extend(("--copy-metadata", dependency))

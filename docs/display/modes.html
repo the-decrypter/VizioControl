@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>VizioControl TV Effects</title>
+  <link rel="icon" href="vx.png">
+  <style>
+    *{box-sizing:border-box}body{margin:0;color:#e9f5ff;background:#000;font:20px "Segoe UI",Arial,sans-serif}
+    [hidden]{display:none!important}
+    main{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:72%;max-width:880px;text-align:center}
+    h1{margin:.35em 0;font-size:clamp(30px,5vw,80px);letter-spacing:-.045em}
+    p{margin:.5em 0;color:#99b1c7;font-size:clamp(16px,2vw,28px)}
+    #brand{display:flex;align-items:center;justify-content:center;gap:12px;font-weight:600;color:#46e5fb}
+    #brand img{width:38px;height:38px}
+    #exit{position:fixed;right:5%;bottom:6%;color:#d7e6ef;background:#101820;border:1px solid #435366;border-radius:10px;padding:.6em 1em;font:inherit}
+    button:focus-visible{outline:3px solid #09dafa;outline-offset:4px}
+    #play{color:#061425;background:#09dafa;border:0;border-radius:10px;padding:.6em 1.2em;font:inherit;margin-top:1em}
+    #track{height:10px;margin:24px auto 0;width:72%;border-radius:100px;background:#192538;overflow:hidden}
+    #bar{height:100%;width:0;background:#09dafa;transition:width .3s linear}
+    #terminal{position:fixed;inset:0;overflow:hidden;white-space:pre;font:clamp(14px,2vw,28px)/1.48 Consolas,monospace;color:#63ec9c;opacity:.2;pointer-events:none}
+    @media(prefers-reduced-motion:reduce){#bar{transition:none}}
+  </style>
+</head>
+<body>
+  <pre id="terminal" aria-hidden="true" hidden></pre>
+  <main id="panel" hidden>
+    <div id="brand"><img src="vx.png" alt=""> <span id="modeLabel"></span></div>
+    <h1 id="title"></h1>
+    <p id="detail" aria-live="polite"></p>
+    <div id="track" role="progressbar" aria-label="Simulated update progress" aria-valuemin="0" aria-valuemax="100" hidden><div id="bar"></div></div>
+    <button id="play" hidden>Play tone</button>
+  </main>
+  <button id="exit">Exit</button>
+  <script src="modes.js"></script>
+</body>
+</html>

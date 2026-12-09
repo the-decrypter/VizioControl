@@ -18,20 +18,24 @@ from viziocontrol import DISPLAY_URL, OWNER, PROJECT_URL, VERSION, smartcast, up
 from viziocontrol.profiles import Profile, Profiles, tv_address
 from viziocontrol.accounts import Account, AccountError
 
-INK = "#f0f2ef"
-MUTED = "#b5babb"
-PAPER = "#282b2e"
-BACKGROUND = "#1b1d20"
-BORDER = "#454a4d"
-ACCENT = "#c4dad0"
-SELECTED = "#3e4848"
-TRACK = "#353a3d"
-GREEN = "#adcfb7"
+INK = "#f2f7ff"
+MUTED = "#a5b9d3"
+PAPER = "#152238"
+BACKGROUND = "#0a1325"
+BORDER = "#2c4264"
+ACCENT = "#09dafa"
+SELECTED = "#173d62"
+TRACK = "#1e3454"
+GREEN = "#6ee7bb"
+DISPLAY_FONT = "Segoe UI Variable Display"
+BODY_FONT = "Segoe UI Variable Text"
 
-PAGES = ("Remote", "Inputs & apps", "TVs", "Account", "Settings")
+PAGES = ("Remote", "Inputs & apps", "TV Effects", "TVs", "Account", "Settings")
+NAV_LABELS = {"Remote": "⌁   Remote", "Inputs & apps": "▤   Inputs and apps", "TV Effects": "✦   TV Effects",
+              "TVs": "▣   TVs", "Account": "◉   Account", "Settings": "⚙   Settings"}
 KEYBOARD = {"Up": "UP", "Down": "DOWN", "Left": "LEFT", "Right": "RIGHT",
             "Return": "OK", "BackSpace": "BACK", "Home": "SMARTCAST"}
-TITLES = {"Remote": "Remote", "Inputs & apps": "Inputs and apps", "TVs": "TVs", "Account": "Account", "Settings": "Settings"}
+TITLES = {**{page: page for page in PAGES}, "Inputs & apps": "Inputs and apps"}
 
 
 class ControlPanel:
@@ -45,6 +49,11 @@ class ControlPanel:
         self.account_identity = None
         self.supporter_note = tk.StringVar(value="")
         self.sync_key = None
+        self.effect = None
+        self.effect_target = None
+        self.effect_status = tk.StringVar(value="Ready")
+        self.tone_frequency = tk.IntVar(value=440)
+        self.tone_volume = tk.IntVar(value=8)
         self.tv_jobs = ThreadPoolExecutor(max_workers=1, thread_name_prefix="smartcast")
         self.update_jobs = ThreadPoolExecutor(max_workers=1, thread_name_prefix="updates")
         self.events = queue.SimpleQueue()
@@ -68,6 +77,9 @@ class ControlPanel:
         icon = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) / "VizioControl.ico"
         if icon.exists():
             self.root.iconbitmap(str(icon))
+        assets = Path(__file__).resolve().parent / "assets"
+        self.brand_small = tk.PhotoImage(file=assets / "logo-small.png")
+        self.brand_large = tk.PhotoImage(file=assets / "logo.png")
         self.root.minsize(900, 660)
         self.root.geometry("1060x720")
         self.root.configure(background=PAPER)
@@ -86,10 +98,31 @@ class ControlPanel:
             self.root.after(300, self.resume_cloud_pairings)
         self.root.after(20000, self.poll)
 
+    def startup(self):
+        overlay = tk.Canvas(self.root, bg="#0d1935", highlightthickness=0)
+        overlay.place(x=0, y=0, relwidth=1, relheight=1)
+        def draw(event):
+            w, h = event.width, event.height
+            overlay.delete("all")
+            for index in range(32):
+                y = index * h / 32
+                blue = 49 + index
+                overlay.create_rectangle(0, y, w, (index + 1) * h / 32 + 1,
+                                         fill=f"#0d{(24 + index // 2):02x}{blue:02x}", width=0)
+            overlay.create_image(w / 2, h / 2 - 64, image=self.brand_large)
+            overlay.create_text(w / 2, h / 2 + 15, text="VizioControl", fill=INK,
+                                font=(DISPLAY_FONT, 32, "bold"))
+            overlay.create_text(w / 2, h / 2 + 60, text="Starting your remote…", fill=MUTED, font=(BODY_FONT, 12))
+            overlay.create_line(w / 2 - 70, h / 2 + 91, w / 2 + 70, h / 2 + 91, fill=BORDER, width=2)
+            overlay.create_line(w / 2 - 70, h / 2 + 91, w / 2 - 18, h / 2 + 91, fill=ACCENT, width=2)
+        overlay.bind("<Configure>", draw)
+        overlay.bind("<Button-1>", lambda _: overlay.destroy())
+        self.root.after(660, lambda: overlay.destroy() if overlay.winfo_exists() else None)
+
     def configure_styles(self):
-        font.nametofont("TkDefaultFont").configure(family="Segoe UI", size=10)
-        font.nametofont("TkTextFont").configure(family="Segoe UI", size=10)
-        font.nametofont("TkHeadingFont").configure(family="Segoe UI", size=10, weight="bold")
+        font.nametofont("TkDefaultFont").configure(family=BODY_FONT, size=10)
+        font.nametofont("TkTextFont").configure(family=BODY_FONT, size=10)
+        font.nametofont("TkHeadingFont").configure(family=DISPLAY_FONT, size=10, weight="bold")
         style = ttk.Style(self.root)
         style.theme_use("clam")
         style.configure("TButton", background=PAPER, foreground=INK, bordercolor=BORDER,
@@ -98,9 +131,10 @@ class ControlPanel:
                   bordercolor=[("focus", ACCENT)], foreground=[("disabled", "#748193")])
         style.configure("Primary.TButton", background=ACCENT, foreground=BACKGROUND,
                         bordercolor=ACCENT, lightcolor=ACCENT, darkcolor=ACCENT)
-        style.map("Primary.TButton", background=[("disabled", TRACK), ("active", "#dce9e3")],
-                  foreground=[("disabled", MUTED)], bordercolor=[("focus", "#142538")])
-        style.configure("Nav.TButton", anchor="w", padding=(14, 11), borderwidth=0)
+        style.map("Primary.TButton", background=[("disabled", TRACK), ("active", "#84eeff")],
+                  foreground=[("disabled", MUTED)], bordercolor=[("focus", INK)])
+        style.configure("Nav.TButton", anchor="w", padding=(14, 12), borderwidth=0,
+                        background="#101d34", foreground=MUTED)
         style.configure("Selected.Nav.TButton", anchor="w", padding=(14, 11),
                         borderwidth=0, background=SELECTED, foreground=ACCENT)
         style.configure("TEntry", padding=6, foreground=INK, insertcolor=INK, fieldbackground=BACKGROUND, bordercolor=BORDER)
@@ -117,7 +151,7 @@ class ControlPanel:
         style.map("Treeview", background=[("selected", SELECTED)], foreground=[("selected", INK)])
 
     def label(self, parent, text="", *, size=10, bold=False, fg=INK, bg=PAPER, variable=None, wrap=0):
-        return tk.Label(parent, text=text, textvariable=variable, font=("Segoe UI", size, "bold" if bold else "normal"),
+        return tk.Label(parent, text=text, textvariable=variable, font=(DISPLAY_FONT if size >= 13 else BODY_FONT, size, "bold" if bold else "normal"),
                         fg=fg, bg=bg, anchor="w", justify="left", highlightthickness=0, wraplength=wrap)
 
     def button(self, parent, text, callback, *, primary=False, enabled=True, width=None):
@@ -129,15 +163,18 @@ class ControlPanel:
     def build_shell(self):
         self.root.columnconfigure(1, weight=1)
         self.root.rowconfigure(0, weight=1)
-        rail = tk.Frame(self.root, bg=PAPER, width=180, highlightbackground=BORDER, highlightthickness=1)
+        rail = tk.Frame(self.root, bg="#101d34", width=204, highlightbackground=BORDER, highlightthickness=1)
         rail.grid(row=0, column=0, sticky="nsew")
         rail.pack_propagate(False)
-        self.label(rail, "VizioControl", size=17, bold=True).pack(fill="x", padx=20, pady=(23, 25))
+        brand = tk.Frame(rail, bg="#101d34")
+        brand.pack(fill="x", padx=16, pady=(22, 24))
+        tk.Label(brand, image=self.brand_small, bg="#101d34", borderwidth=0).pack(side="left", padx=(0, 9))
+        self.label(brand, "VizioControl", size=15, bold=True, bg="#101d34").pack(side="left")
         for name in PAGES:
-            item = ttk.Button(rail, text=name, style="Nav.TButton", command=lambda page=name: self.show(page))
-            item.pack(fill="x", padx=10, pady=2)
+            item = ttk.Button(rail, text=NAV_LABELS[name], style="Nav.TButton", command=lambda page=name: self.show(page))
+            item.pack(fill="x", padx=11, pady=2)
             self.navigation[name] = item
-        self.label(rail, f"Version {VERSION}", size=9, fg=MUTED).pack(side="bottom", fill="x", padx=20, pady=18)
+        self.label(rail, f"VizioControl {VERSION}", size=9, fg=MUTED, bg="#101d34").pack(side="bottom", fill="x", padx=20, pady=18)
 
         main = tk.Frame(self.root, bg=BACKGROUND, padx=26, pady=19)
         main.grid(row=0, column=1, sticky="nsew")
@@ -145,13 +182,13 @@ class ControlPanel:
         main.rowconfigure(2, weight=1)
         header = tk.Frame(main, bg=BACKGROUND)
         header.grid(row=0, column=0, sticky="ew", pady=(0, 14))
-        self.heading = self.label(header, size=25, bold=True, bg=BACKGROUND)
+        self.heading = self.label(header, size=30, bold=True, bg=BACKGROUND)
         self.heading.pack(side="left")
-        device = tk.Frame(header, bg=BACKGROUND)
+        device = tk.Frame(header, bg=PAPER, highlightbackground=BORDER, highlightthickness=1, padx=14, pady=7)
         device.pack(side="right", anchor="e")
-        self.device_label = self.label(device, bold=True, variable=self.device_text, bg=BACKGROUND, wrap=250)
+        self.device_label = self.label(device, bold=True, variable=self.device_text, wrap=230)
         self.device_label.pack(anchor="e")
-        self.state_label = self.label(device, size=9, fg=MUTED, variable=self.state_text, bg=BACKGROUND)
+        self.state_label = self.label(device, size=9, fg=MUTED, variable=self.state_text)
         self.state_label.pack(anchor="e")
         self.body = tk.Frame(main, bg=BACKGROUND)
         self.body.grid(row=2, column=0, sticky="nsew")
@@ -180,7 +217,8 @@ class ControlPanel:
         for column in range(2):
             self.body.columnconfigure(column, weight=0, uniform="")
         pages = {"Remote": self.remote_page, "Inputs & apps": self.sources_page,
-                 "TVs": self.devices_page, "Account": self.account_page, "Settings": self.settings_page}
+                 "TV Effects": self.effects_page, "TVs": self.devices_page,
+                 "Account": self.account_page, "Settings": self.settings_page}
         pages[page]()
         if animate:
             motion = ctypes.c_int()
@@ -298,6 +336,87 @@ class ControlPanel:
             self.load_inputs()
         else:
             self.status.set("Select a paired TV to use inputs and apps.")
+
+    def effects_page(self):
+        self.two_columns()
+        scare = self.card(self.body, "Scare Mode", 0, 0, padx=(0, 7))
+        self.label(scare, "A five-second blackout, a fictional update, and a green terminal reveal.",
+                   fg=MUTED, wrap=275).pack(fill="x")
+        self.effect_actions(scare, "scare")
+        tone = self.card(self.body, "Noisy Machine", 0, 1, padx=(7, 0))
+        self.label(tone, "Set the tone here. Press Play tone on the TV to start a 20-second session.",
+                   fg=MUTED, wrap=275).pack(fill="x")
+        for label, variable, minimum, maximum in (
+            ("Frequency · Hz", self.tone_frequency, 80, 2000),
+            ("Volume · %", self.tone_volume, 0, 25),
+        ):
+            slider = tk.Scale(tone, label=label, variable=variable, from_=minimum, to=maximum,
+                              orient="horizontal", background=PAPER, foreground=INK,
+                              activebackground=ACCENT, troughcolor=TRACK, highlightthickness=0,
+                              relief="flat", borderwidth=1)
+            slider.pack(fill="x", pady=(6, 0))
+        self.effect_actions(tone, "tone")
+        session = self.card(self.body, "TV session", 1, 0, span=2, pady=(14, 0))
+        self.label(session, variable=self.effect_status, fg=MUTED, wrap=525).pack(fill="x", pady=(0, 7))
+        self.button(session, "Stop on TV", self.stop_effect).pack(anchor="w")
+
+    def effect_actions(self, parent, mode):
+        row = tk.Frame(parent, bg=PAPER)
+        row.pack(fill="x", pady=(12, 0))
+        self.button(row, "Open on TV", lambda: self.launch_effect(mode), primary=True,
+                    enabled=bool(self.profile)).pack(side="left")
+        self.button(row, "Preview on PC", lambda: webbrowser.open(self.effect_url(mode))).pack(side="left", padx=6)
+
+    def effect_url(self, mode):
+        url = f"{DISPLAY_URL}modes.html?mode={mode}"
+        if mode == "tone":
+            url += f"&hz={self.tone_frequency.get()}&volume={self.tone_volume.get()}"
+        return url
+
+    def launch_effect(self, mode):
+        profile = self.profile
+        if not profile:
+            return
+        if self.effect_target and profile != self.effect_target:
+            self.stop_effect()
+        url = self.effect_url(mode)
+        config = AppConfig(app_id="17", name_space=4, message=url)
+
+        async def open_effect(tv):
+            if not await tv.get_power_state():
+                return False
+            await tv.launch_app_config(config)
+            return True
+
+        def launched(opened):
+            if not opened:
+                self.effect_status.set("Turn on the TV before starting an effect.")
+                return
+            self.effect = url
+            self.effect_target = profile
+            self.effect_status.set(f"Opened on {profile.name}. Exit or Home on the TV also ends the effect.")
+
+        self.on_tv(open_effect, launched, "Opening TV effect…")
+
+    def stop_effect(self):
+        profile, url = self.effect_target, self.effect
+        if not profile:
+            self.effect_status.set("No TV effect is running.")
+            return
+
+        async def stop():
+            async with smartcast.television(profile.address, profile.token) as tv:
+                if await tv.get_power_state():
+                    current = await tv.get_current_app_config()
+                    if current and current.app_id == "17" and (not current.message or current.message == url):
+                        await tv.send_key("SMARTCAST")
+
+        def done(_):
+            if self.effect == url and self.effect_target == profile:
+                self.effect = self.effect_target = None
+                self.effect_status.set("TV effect stopped.")
+
+        self.submit(self.tv_jobs, lambda: asyncio.run(stop()), done)
 
     def custom_timer(self):
         def available(supporter):
@@ -1031,7 +1150,8 @@ def main():
             root.withdraw()
             messagebox.showinfo("VizioControl", "VizioControl is already running.", parent=root)
         else:
-            ControlPanel(root, Profiles())
+            panel = ControlPanel(root, Profiles())
+            panel.startup()
             root.mainloop()
         root.destroy()
     finally:

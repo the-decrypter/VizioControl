@@ -15,6 +15,10 @@ If discovery finds nothing, enter the address from the TV's network menu. The ma
 
 ## Graphite edition · 2.1
 
+### TV Effects in 2.3
+
+The Windows interface uses the VX logo's navy and cyan, with a branded startup screen. In **TV Effects**, Scare Mode plays a fictional update sequence and stops automatically. Noisy Machine plays an adjustable sine tone after you select **Play tone** on the TV. Set the frequency and volume on the PC before opening the effect. **Stop on TV**, the TV's **Home** button, and the effect's **Exit** control can end the session.
+
 ### Accounts and Community Pro in 2.2
 
 Open **Account** to log in or create an account with an email and password. Existing signed-in accounts can set a first password there. In **Manage account**, sharing the project or reporting a direct donation unlocks Community Pro and its custom focus timers. Donations are made on Direct Relief's own site. The public total counts active supporter accounts once each, based on their self-reported participation.
