@@ -745,6 +745,7 @@ class ControlPanel:
         self.update_jobs = ThreadPoolExecutor(max_workers=1, thread_name_prefix="updates")
         self.events = queue.SimpleQueue()
         self.pending_commands = 0
+        self.refresh_after_commands = False
         self.polling_profile = None
         self.update_busy = False
         self.installing = False
@@ -1208,7 +1209,7 @@ class ControlPanel:
         self.command_row(channels, (("Ch −", "CH_DOWN", False), ("Guide", "GUIDE", False), ("Ch +", "CH_UP", False)))
         refresh_row = tk.Frame(channels, bg=PAPER)
         refresh_row.pack(fill="x", pady=(8, 0))
-        self.button(refresh_row, "↻  Refresh TV status", self.refresh_state, subtle=True, height=32).pack(side="right")
+        self.button(refresh_row, "↻  Refresh TV status · F5", self.refresh_state, subtle=True, height=32).pack(side="right")
 
     def command_row(self, parent, controls):
         row = tk.Frame(parent, bg=PAPER)
@@ -1221,7 +1222,7 @@ class ControlPanel:
             )
 
     def shortcut(self, event):
-        if self.page != "Remote" or not self.profile or event.keysym not in KEYBOARD:
+        if self.page != "Remote" or not self.profile:
             return
         if isinstance(event.widget, (ttk.Entry, ttk.Combobox, tk.Entry)) or event.widget.winfo_toplevel() != self.root:
             return
@@ -1229,8 +1230,13 @@ class ControlPanel:
             return
         if event.state & (0x4 | 0x8 | 0x20000):
             return
-        self.send_key(KEYBOARD[event.keysym])
-        return "break"
+        if event.keysym == "F5":
+            self.refresh_state()
+            return "break"
+        commands = {"plus": "VOL_UP", "minus": "VOL_DOWN", "m": "MUTE_TOGGLE", **KEYBOARD}
+        if event.keysym in commands:
+            self.send_key(commands[event.keysym])
+            return "break"
 
     def sources_page(self):
         self.two_columns()
@@ -2166,12 +2172,17 @@ class ControlPanel:
 
         def finished():
             self.pending_commands -= 1
-            if self.pending_commands == 0 and self.connection == "Connected" and (
-                key.startswith(("MUTE", "VOL", "POW"))
-            ):
-                self.refresh_state(quiet=True)
+            if self.pending_commands == 0 and self.refresh_after_commands:
+                self.refresh_after_commands = False
+                if self.connection == "Connected":
+                    self.refresh_state(quiet=True)
 
-        self.on_tv(lambda tv: tv.send_key(key), lambda _: self.status.set("Command sent."), "", final=finished)
+        def sent(_):
+            if key.startswith(("MUTE", "VOL", "POW")):
+                self.refresh_after_commands = True
+            self.status.set("Command sent.")
+
+        self.on_tv(lambda tv: tv.send_key(key), sent, "", final=finished)
 
     def on_tv(self, operation, success, message, *, final=None, quiet=False):
         profile = self.profile
